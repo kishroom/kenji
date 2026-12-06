@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>速すぎて滅！ | TOO FAST TO DIE!</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent;
+    -webkit-touch-callout:none !important; user-select:none; -webkit-user-select:none; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#14101f; touch-action:none;
+    font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; }
+  body { display:flex; flex-direction:column; }
+  #wrap { flex:1 1 auto; min-height:0; display:flex; align-items:center; justify-content:center; }
+  canvas { display:block; image-rendering:pixelated; image-rendering:crisp-edges; background:#2a1e3f; }
+  #pads { flex:0 0 auto; display:flex; justify-content:space-between; align-items:flex-start;
+    background:#1d1830; border-top:2px solid rgba(255,255,255,.14);
+    padding:14px 18px 22px; }
+  .padgroup { display:flex; gap:16px; }
+  .btn { width:92px; height:92px; border-radius:50%; border:3px solid rgba(255,255,255,.55);
+    background:rgba(255,255,255,.08); color:#fff; font-size:40px; line-height:1;
+    display:flex; align-items:center; justify-content:center; touch-action:none; }
+  .btn.on { background:rgba(255,176,32,.75); border-color:#ffd76a; }
+  #btnJump { width:104px; height:104px; font-size:48px; }
+  .lbl { margin-top:6px; text-align:center; font-size:11px; color:rgba(255,255,255,.85); }
+  .btnwrap { display:flex; flex-direction:column; align-items:center; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="cv" width="960" height="540"></canvas></div>
+
+<div id="pads">
+  <div class="padgroup">
+    <div class="btnwrap"><div class="btn" id="btnJump">⇧</div><div class="lbl">ジャンプ</div></div>
+  </div>
+  <div class="padgroup">
+    <div class="btnwrap"><div class="btn" id="btnL">⇦</div><div class="lbl">ブレーキ／左</div></div>
+    <div class="btnwrap"><div class="btn" id="btnR">⇨</div><div class="lbl">連打で加速</div></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const W = 960, H = 540, GROUND = 448;
+function fit(){ const wrap = document.getElementById('wrap'); const s = Math.min(wrap.clientWidth/W, wrap.clientHeight/H); cv.style.width = (W*s)+'px'; cv.style.height = (H*s)+'px'; }
+document.addEventListener('contextmenu', e=>e.preventDefault());
+document.addEventListener('gesturestart', e=>e.preventDefault());
+addEventListener('resize', fit); fit();
+
+/* ---------- pixel sprites ---------- */
+const PAL = { H:'#2a2733', S:'#f0c297', D:'#cf9468', G:'#0d0d12', J:'#262b3d', P:'#37415c', B:'#15161c',
+  W:'#cfd2d8', V:'#6b4a7a', N:'#9a6a3a', E:'#6e4a26', K:'#17171f', Y:'#f2b134', O:'#454a2e' };
+const GMA = [
+".....WWWW.....",
+"....WWWWWW....",
+"....WWSSSS....",
+"....SSSSSS....",
+".....SSSS.....",
+"....VVVVVV....",
+"...VVVVVVVV...",
+"...VVVVVVVV...",
+"..SVVVVVVVV...",
+"...VVVVVVVV...",
+"...VVVVVVVV...",
+"....VVVVVV....",
+"....VVVVVV....",
+"....VVVVVV....",
+"....VVVVVV....",
+"....VV..VV....",
+"....VV..VV....",
+"...BBB..BBB..."];
+const DOG_TOP = [
+".EE.............",
+".NNNN...........",
+"NNNNNN..........",
+".NNNNNNNNNNNN..N",
+"..NNNNNNNNNNNNN.",
+"..NNNNNNNNNNNN.."];
+const DOG_GND = DOG_TOP.concat([
+"..N.N....N.N....",
+"..N.N....N.N....",
+"..B.B....B.B...."]);
+const DOG_AIR = DOG_TOP.concat([
+"..NNN....NNN....",
+"..BBB....BBB....",
+"................"]);
+const CROW_1 = [
+"..K..........K..",
+"...K........K...",
+"....KKKKKKKK....",
+".YYKKKKKKKKK....",
+"....KKKKKKK.....",
+"......K.K.......",
+"................",
+"................"];
+const CROW_2 = [
+"................",
+"....KKKKKKKK....",
+".YYKKKKKKKKKK...",
+"....KKKKKKKK....",
+"...K........K...",
+"..K..........K..",
+"................",
+"................"];
+const HEAD = [
+"................",
+".....HHHHHH.....",
+"....HHHHHHHH....",
+"...HHHHHHHHHH...",
+"...HHSSSSSSSS...",
+"...HHGGGGGGGG...",
+"...GGGGGGGGWG...",
+"...HHGGGSSGGG...",
+"....SSSSDDSS....",
+".....SSSSSS.....",
+"....SSSSSSSS....",
+"..OOODDDDDDOOO..",
+"..KOOSSSSSOOSS..",
+"..SOOSSDSSOOSS..",
+"..SOOSSSSSOOSS..",
+"..SOOSSSSSOOSS..",
+"..SOOOOOOOOOSS..",
+"...KKKKYKKKKK..."];
+const LEGS_RUN_A = [
+"....KKKK.KKKK...",
+"....SSS...SSS...",
+"....SS.....SSS..",
+"...SSS......SS..",
+"...SS........SS.",
+"..BBB........BB.",
+"..BBB.......BBB.",
+"................"];
+const LEGS_RUN_B = [
+".....KKKKK......",
+".....SSSSS......",
+"....SSSSSS......",
+"....SSS.SS......",
+"...SSS...SS.....",
+"...SS....BB.....",
+"..BBB...........",
+"................"];
+const LEGS_JUMP = [
+".....KKKKKK.....",
+"....SSSSSSSS....",
+"....SSS..SSS....",
+"...BBB....BBB...",
+"................",
+"................",
+"................",
+"................"];
+const LEGS_STAND = [
+".....KKKKK......",
+".....SSSSS......",
+".....SSSSS......",
+".....SS.SS......",
+".....SS.SS......",
+".....SS.SS......",
+"....BBB.BBB.....",
+"................"];
+function makeSprite(rows, scale){
+  const c = document.createElement('canvas'); c.width = 16*scale; c.height = rows.length*scale;
+  const g = c.getContext('2d');
+  rows.forEach((row,y)=>{ [...row].forEach((ch,x)=>{ if(PAL[ch]){ g.fillStyle = PAL[ch]; g.fillRect(x*scale, y*scale, scale, scale); } }); });
+  return c;
+}
+const SC = 4;
+const SPR = {
+  runA:  makeSprite(HEAD.concat(LEGS_RUN_A), SC),
+  runB:  makeSprite(HEAD.concat(LEGS_RUN_B), SC),
+  jump:  makeSprite(HEAD.concat(LEGS_JUMP), SC),
+  stand: makeSprite(HEAD.concat(LEGS_STAND), SC),
+  gma:   makeSprite(GMA, SC),
+  dogG:  makeSprite(DOG_GND, SC),
+  dogA:  makeSprite(DOG_AIR, SC),
+  crow1: makeSprite(CROW_1, SC),
+  crow2: makeSprite(CROW_2, SC)
+};
+const SPR_W = 16*SC, SPR_H = 26*SC;
+
+/* ---------- audio (tiny) ---------- */
+let AC = null;
+function beep(f, d, type, v){
+  try{
+    if(!AC) AC = new (window.AudioContext||window.webkitAudioContext)();
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type||'square'; o.frequency.value = f;
+    g.gain.setValueAtTime(v||0.06, AC.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + d);
+    o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + d);
+  }catch(e){}
+}
+
+/* ---------- game state ---------- */
+const PX_PER_M = 50, GOAL_M = 600, GOAL_X = GOAL_M * PX_PER_M;
+const METSU_X = 15000; // hidden stage length: 300 m
+/* fixed cityscape for the whole course (generated once, never reshuffled) */
+const BGS = (()=>{
+  const arr = []; let x = 0, i = 0;
+  while(x < GOAL_X * 0.3 + 400){
+    const w = 110 + ((i*67) % 70), h = 90 + ((i*53) % 110);
+    arr.push({ x:x, w:w, h:h, seed:i });
+    x += w + 26 + ((i*29) % 30); i++;
+  }
+  return arr;
+})();
+const LAMPS = (()=>{
+  const a = []; for(let x = 120; x < GOAL_X * 0.6 + 300; x += 260) a.push(x); return a;
+})();
+let mode = 'title'; // title | run | clear
+let px, vx, py, vy, grounded, stumbleT, invulnT, runTime, maxSpeed, startAt, clearTime, animT, shake;
+let obstacles = [], particles = [], stage = 'course', spdKmh = 0, holes = [], playerGone = false, overReason = '', metsu = false, metsuSpeed = 0;
+let movers = [], nextSpawnX = 2400, spawnCount = 0;
+let phase = 'out', outTime = 0, homeNext = 0, metsuNext = 0, metsuUnlocked = false; // phase: 'out' = going, 'home' = the way back
+function reset(){
+  px = 0; vx = 0; spdKmh = 0; py = 0; vy = 0; grounded = true; playerGone = false; overReason = ''; metsu = false;
+  stumbleT = 0; invulnT = 0; runTime = 0; maxSpeed = 0; animT = 0; shake = 0;
+  particles = [];
+  movers = []; nextSpawnX = 2400; spawnCount = 0;
+  phase = 'out'; outTime = 0;
+  obstacles = [];
+  holes = [];
+  if(stage === 'test'){ /* no obstacles, no holes on the test stage */ }
+  else {
+    let hx = 3600, hi = 0;
+    while(hx < GOAL_X - 1500){
+      holes.push({ x:hx, w:120 + ((hi*67) % 60) });
+      hx += 2500 + ((hi*431) % 900); hi++;
+    }
+    let x = 1100, i = 0;
+    const kinds = ['cone','crate','puddle','cone','crate2','puddle','crate','cone','crate2'];
+    while(x < GOAL_X - 700){
+      if(holes.some(h => x + 60 > h.x - 170 && x < h.x + h.w + 170)){ x += 260; continue; }
+      obstacles.push({ x:x, kind:kinds[i % kinds.length] });
+      x += 520 + ((i*337) % 330); i++;
+    }
+  }
+}
+reset();
+
+function tap(dir){ // one tap: +10 km/h with the motion; against the motion it brakes at 1.5x (-15 km/h)
+  if(mode !== 'run') return;
+  const prev = spdKmh;
+  if(spdKmh === 0 || Math.sign(spdKmh) === dir){
+    spdKmh += dir * 10;
+  } else {
+    const before = spdKmh;
+    spdKmh += dir * 15;
+    if(Math.sign(spdKmh) !== Math.sign(before)) spdKmh = 0;
+  }
+  if(spdKmh >  120) spdKmh =  120;
+  if(spdKmh < -120) spdKmh = -120;
+  beep(dir > 0 ? 280 + Math.abs(spdKmh)*2 : 190, .04, 'square', .03);
+  for(const th of [30, 60, 90]){
+    if(Math.abs(prev) < th && Math.abs(spdKmh) >= th && Math.sign(spdKmh) === dir){
+      popText('ギュン！', px - dir*70, GROUND + py - 205, '#ffd21f', 56, -0.30 * dir);
+      beep(480 + th*4, .09, 'square', .05);
+    }
+  }
+}
+let jumpHold = false, jumpHoldT = 0;
+function jumpStart(){
+  if(mode === 'title'){ startRun('course'); return; }
+  if(mode === 'clear' || mode === 'over'){
+    if(mode === 'clear' && phase === 'out'){ startReturn(); return; }
+    reset(); mode = 'title'; return;
+  }
+  if(mode === 'run' && phase === 'home'){ vy = -693; grounded = false; jumpHold = true; jumpHoldT = 0; beep(520, .12, 'square', .05); return; }
+  if(grounded && stumbleT <= 0){ vy = -693; grounded = false; jumpHold = true; jumpHoldT = 0; beep(520, .12, 'square', .05); }
+}
+function jumpRelease(){
+  if(!grounded && jumpHold){ jumpHold = false; if(vy < -330) vy = -330; }
+}
+function startRun(which){ stage = which || 'course'; reset(); mode = 'run'; startAt = performance.now(); beep(660, .1, 'square', .06); }
+function startReturn(){
+  phase = 'home'; mode = 'run';
+  spdKmh = 0; vx = 0; py = 0; vy = 0; grounded = true; jumpHold = false;
+  movers = [];
+  homeNext = GOAL_X - 2600;
+  startAt = performance.now(); runTime = 0;
+  popText('帰り道！', px - 300, GROUND - 280, '#ffd21f', 46, 0);
+  beep(784, .12, 'square', .06);
+}
+function startMetsu(){
+  const sp = Math.max(100, metsuSpeed);
+  reset();
+  phase = 'metsu';
+  holes = []; obstacles = []; movers = [];
+  let hx = 700, i = 0;
+  while(hx < METSU_X - 700){
+    const prog = hx / METSU_X;
+    const w = 340 + ((i*211) % 240) + Math.floor(prog * 280);
+    holes.push({ x:hx, w:w });
+    hx += w + Math.max(105, 175 + ((i*97) % 110) - Math.floor(prog * 70)); i++;
+  }
+  metsuNext = 2600;
+  px = 0; spdKmh = sp; mode = 'run';
+  startAt = performance.now(); runTime = 0;
+  popText('滅の先', 500, GROUND - 280, '#ffd21f', 46, 0);
+  beep(196, .3, 'sawtooth', .07);
+}
+
+/* ---------- input ---------- */
+function bindBtn(id, fn){
+  const el = document.getElementById(id);
+  const on = e => { e.preventDefault(); el.classList.add('on'); fn(); };
+  const off = e => { e.preventDefault(); el.classList.remove('on'); };
+  el.addEventListener('pointerdown', on);
+  el.addEventListener('pointerup', off);
+  el.addEventListener('pointercancel', off);
+  el.addEventListener('pointerleave', off);
+}
+document.getElementById('pads').addEventListener('touchstart', e=>e.preventDefault(), { passive:false });
+bindBtn('btnR', ()=>tap(1));
+bindBtn('btnL', ()=>tap(-1));
+const bj = document.getElementById('btnJump');
+bj.addEventListener('pointerdown', e=>{ e.preventDefault(); bj.classList.add('on'); jumpStart(); });
+['pointerup','pointercancel','pointerleave'].forEach(ev=>bj.addEventListener(ev, e=>{ e.preventDefault(); bj.classList.remove('on'); jumpRelease(); }));
+const BTN_A = { x:W/2-200, y:430, w:400, h:46 }, BTN_U = { x:W/2-200, y:486, w:400, h:46 };
+cv.addEventListener('pointerdown', e=>{
+  if(mode === 'run') return;
+  if(mode === 'clear' || mode === 'over'){
+    if(mode === 'clear' && phase === 'out'){ startReturn(); return; }
+    reset(); mode = 'title'; return;
+  }
+  const r = cv.getBoundingClientRect();
+  const cx = (e.clientX - r.left) * (W / r.width), cy = (e.clientY - r.top) * (H / r.height);
+  if(metsuUnlocked && cx > BTN_U.x && cx < BTN_U.x + BTN_U.w && cy > BTN_U.y && cy < BTN_U.y + BTN_U.h) startMetsu();
+  else startRun('course');
+});
+addEventListener('keydown', e=>{
+  if(e.key === 'ArrowRight') tap(1);
+  else if(e.key === 'ArrowLeft') tap(-1);
+  else if((e.key === 'ArrowUp' || e.key === ' ') && !e.repeat){ e.preventDefault(); jumpStart(); }
+});
+addEventListener('keyup', e=>{
+  if(e.key === 'ArrowUp' || e.key === ' ') jumpRelease();
+});
+
+/* ---------- obstacles ---------- */
+function obSize(k){ return k==='puddle' ? {w:96,h:12} : k==='crate2' ? {w:56,h:56} : k==='crate' ? {w:52,h:52} : {w:32,h:36}; }
+function gameOver(reason){
+  if(mode !== 'run') return;
+  mode = 'over'; overReason = reason;
+}
+function shatter(){
+  playerGone = true; shake = 10;
+  metsu = Math.abs(spdKmh) >= 100;
+  metsuSpeed = Math.abs(spdKmh);
+  if(metsu) metsuUnlocked = true;
+  const cols = ['#454a2e','#f0c297','#2a2733','#17171f','#cf9468'];
+  for(let i=0;i<30;i++)
+    particles.push({ x:px, y:GROUND-50, vx:(Math.random()*720-360), vy:-(Math.random()*560+80), life:.9, c:cols[i%cols.length], s:5+Math.random()*6 });
+  beep(80, .4, 'sawtooth', .1);
+}
+function hitObstacle(ob){
+  if(ob.kind === 'puddle'){
+    spdKmh -= Math.sign(spdKmh) * Math.min(40, Math.abs(spdKmh));
+    splash(px, 10); beep(220, .15, 'sawtooth', .05);
+  } else {
+    shatter(); gameOver(ob.kind === 'cone' ? '三角コーンは無傷！' : '木箱は無傷！');
+  }
+}
+function groundAt(x){ return !holes.some(h => x > h.x && x < h.x + h.w); }
+function supportedAt(x){ return groundAt(x - 20) && groundAt(x + 20); } // both feet must be on ground
+
+/* ---------- moving obstacles ---------- */
+function moverSize(t){ return t === 'grandma' ? {w:42,h:70} : t === 'dog' ? {w:54,h:34} : {w:52,h:26}; }
+const MOVER_PATTERN = ['grandma','dog','crow','dog','grandma','crow'];
+function spawnMover(){
+  const type = MOVER_PATTERN[spawnCount % MOVER_PATTERN.length];
+  let sx = (type === 'crow') ? px + 1050 : px + 1500;
+  if(type !== 'crow'){ let tries = 0; while(!groundAt(sx + 20) && tries < 4){ sx += 260; tries++; } }
+  const m = { type:type, x:sx, y:0, vy:0, groundT:0, phase:'dive' };
+  if(type === 'crow'){
+    m.y = -300;
+    const closing = Math.max(vx, 0) + 210;
+    const t = Math.max((sx - (px + 150)) / closing, .3);
+    m.vy = Math.min(Math.max(300 / t, 60), 640);
+  }
+  movers.push(m);
+  spawnCount++;
+  nextSpawnX = px + 2100 + ((spawnCount*397) % 800);
+}
+function updateMovers(dt){
+  if(stage !== 'test' && phase === 'out' && px + 1500 >= nextSpawnX && px + 1500 < GOAL_X - 300) spawnMover();
+  if(stage !== 'test' && phase === 'metsu' && px + 1150 >= metsuNext && px + 1150 < METSU_X - 400){
+    const m = { type:'crow', x:px + 1150, y:-300, vy:0, groundT:0, phase:'dive' };
+    const t = Math.max(((px + 150) - m.x) / -(Math.abs(vx) + 210), .3);
+    m.vy = Math.min(Math.max(300 / t, 60), 640);
+    movers.push(m);
+    spawnCount++;
+    metsuNext += 2300 + ((spawnCount*331) % 700);
+  }
+  if(stage !== 'test' && phase === 'home' && px < homeNext && px > 900){
+    const m = { type:'crow', x:px - 1150, y:-300, vy:0, groundT:0, phase:'dive', home:true };
+    const closing = Math.abs(vx) + 210;
+    const t = Math.max(((px - 150) - m.x) / closing, .3);
+    m.vy = Math.min(Math.max(300 / t, 60), 640);
+    movers.push(m);
+    spawnCount++;
+    homeNext = px - (2100 + ((spawnCount*397) % 800));
+  }
+  for(const m of movers){
+    if(m.type === 'grandma'){ m.x -= 30 * dt; }
+    else if(m.type === 'dog'){
+      m.x -= 130 * dt;
+      if(m.y < 0 || m.vy !== 0){
+        m.vy += 2300 * dt; m.y += m.vy * dt;
+        if(m.y >= 0){ m.y = 0; m.vy = 0; m.groundT = 0; }
+      } else {
+        m.groundT += dt;
+        if(m.groundT > 0.10){ m.vy = -540; m.y += m.vy * dt; }
+      }
+    }
+    else if(m.type === 'crow'){
+      const sgn = m.home ? 1 : -1;
+      if(m.phase === 'dive'){
+        m.x += sgn * 210 * dt; m.y += m.vy * dt;
+        if(m.y >= -4){ m.y = 0; m.phase = 'ground'; }
+      } else { m.x += sgn * 24 * dt; }
+    }
+  }
+  movers = movers.filter(m => m.x > px - 1700 && m.x < px + 4200);
+  // collision (any touch = shatter)
+  const pTop = GROUND + py - SPR_H, pBot = GROUND + py;
+  for(const m of movers){
+    const s = moverSize(m.type);
+    const mTop = GROUND + m.y - s.h, mBot = GROUND + m.y;
+    if(px + 19 > m.x && px - 19 < m.x + s.w && pBot > mTop + 6 && pTop < mBot - 4){
+      shatter(); gameOver(m.type === 'grandma' ? 'お婆ちゃんは無事！' : m.type === 'dog' ? '犬は無事！' : 'カラスは無事！'); break;
+    }
+  }
+}
+let pops = [];
+function popText(t, x, y, c, size, rot){ pops.push({t:t, x:x, y:y, c:c, life:0.9, size:size||0, rot:rot||0}); }
+function splash(x, n){
+  for(let i=0;i<n;i++) particles.push({ x:x+(Math.random()*30-15), y:GROUND-4, vx:(Math.random()*260-130), vy:-(Math.random()*260+60), life:.5, c: Math.random()<.5?'#d9c9a8':'#8fd0ff' });
+}
+
+/* ---------- update ---------- */
+let last = performance.now();
+function update(now){
+  const dt = Math.min((now - last)/1000, 1/30); last = now;
+  if(mode === 'run'){
+    runTime = (now - startAt)/1000;
+    // stepped speed: velocity follows the km/h value, no decay
+    vx = spdKmh * (PX_PER_M / 3.6);
+    px += vx * dt;
+    if(px < 0){ px = 0; }
+    // gravity: floaty "puwaan" jump — gentle rise, slow capped descent while running on
+    if(grounded && !supportedAt(px)){ grounded = false; vy = 0; }
+    if(!grounded){
+      if(jumpHold) jumpHoldT += dt;
+      let g, cap;
+      if(py > 30){ g = 2600; cap = 1300; }
+      else if(vy < 0){ g = (jumpHold && jumpHoldT < 0.45) ? 900 : 1700; cap = 430; }
+      else { g = 620; cap = 430; }
+      vy += g * dt;
+      if(vy > cap) vy = cap;
+      py += vy * dt;
+      if(py >= 0 && supportedAt(px)){ py = 0; vy = 0; grounded = true; jumpHold = false; splash(px, 6); }
+      if(py > 300){
+        if(phase === 'metsu'){ gameOver('滅の底…'); }
+        else {
+          // holes don't shatter him — he comes falling back from the sky
+          let n = 0; while(!supportedAt(px) && n < 8){ px += (phase === 'home' ? -200 : 200); n++; }
+          py = -520; vy = 0; grounded = false; jumpHold = false;
+          beep(300, .25, 'sine', .05);
+        }
+      }
+    }
+    if(stumbleT > 0) stumbleT -= dt;
+    if(invulnT > 0) invulnT -= dt;
+    if(shake > 0) shake = Math.max(0, shake - dt*26);
+    maxSpeed = Math.max(maxSpeed, Math.abs(spdKmh));
+    animT += dt * (2 + Math.abs(vx)/90);
+    // dust
+    if(grounded && Math.abs(vx) > 300 && Math.random() < .5)
+      particles.push({ x:px-10, y:GROUND-2, vx:-vx*.25, vy:-(Math.random()*60+20), life:.4, c:'#c9b896' });
+    // collisions
+    const pw = 38, ph = SPR_H + py;
+    for(const ob of obstacles){
+      const s = obSize(ob.kind);
+      if(ob.x > px + 400 || ob.x + s.w < px - 100) continue;
+      const overlapX = (px + pw/2 > ob.x) && (px - pw/2 < ob.x + s.w);
+      if(!overlapX) continue;
+      if(ob.kind === 'puddle'){ if(grounded && runTime - (ob.lastHit||-9) > 0.6){ ob.lastHit = runTime; hitObstacle(ob); } }
+      else if(invulnT <= 0){
+        const playerBottom = GROUND + py;
+        if(playerBottom > GROUND - s.h + 14) hitObstacle(ob);
+      }
+    }
+    updateMovers(dt);
+    if(phase === 'out' && px >= GOAL_X){ outTime = runTime; clearTime = runTime; mode = 'clear'; beep(523,.12,'square',.07); setTimeout(()=>beep(659,.12,'square',.07),110); setTimeout(()=>beep(784,.22,'square',.07),220); }
+    else if(phase === 'home' && px <= 0){ px = 0; clearTime = runTime; mode = 'clear'; beep(523,.12,'square',.07); setTimeout(()=>beep(659,.12,'square',.07),110); setTimeout(()=>beep(784,.22,'square',.07),220); }
+    else if(phase === 'metsu' && px >= METSU_X){ clearTime = runTime; mode = 'clear'; beep(523,.12,'square',.07); setTimeout(()=>beep(659,.12,'square',.07),110); setTimeout(()=>beep(784,.22,'square',.07),220); }
+  }
+  particles = particles.filter(p => (p.life -= dt) > 0);
+  for(const p of particles){ p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 900*dt; }
+  pops = pops.filter(p => (p.life -= dt) > 0);
+  draw();
+  requestAnimationFrame(update);
+}
+
+/* ---------- draw ---------- */
+function draw(){
+  const camX = phase === 'home' ? Math.max(-120, Math.min(px - W*0.70, GOAL_X - W + 120)) : Math.max(0, px - W*0.30);
+  // sky (sunset)
+  const grad = ctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,'#2b2350'); grad.addColorStop(.55,'#7a3d63'); grad.addColorStop(.8,'#d96f3c'); grad.addColorStop(1,'#3a2438');
+  ctx.fillStyle = grad; ctx.fillRect(0,0,W,H);
+  // sun
+  ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(760, 300, 46, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,179,71,.25)'; ctx.beginPath(); ctx.arc(760, 300, 66, 0, 7); ctx.fill();
+  // far buildings (fixed cityscape, parallax .3)
+  for(const b of BGS){
+    const bx = b.x - camX * .3;
+    if(bx + b.w < -20 || bx > W + 20) continue;
+    ctx.fillStyle = '#241b3d';
+    ctx.fillRect(bx, GROUND - b.h, b.w, b.h);
+    ctx.fillStyle = '#ffd76a';
+    for(let wy = 0; wy < 4; wy++) for(let wx = 0; wx < 4; wx++){
+      const wyp = GROUND - b.h + 14 + wy * 30;
+      if(wyp + 15 > GROUND) continue;
+      if((b.seed*7 + wx*3 + wy*5) % 3 === 0) ctx.fillRect(bx + 12 + wx * ((b.w - 24) / 3), wyp, 11, 15);
+    }
+  }
+  // near lamps (fixed positions, parallax .6)
+  for(const lx0 of LAMPS){
+    const lx = lx0 - camX * .6;
+    if(lx < -30 || lx > W + 30) continue;
+    ctx.fillStyle = '#191426'; ctx.fillRect(lx, GROUND-120, 6, 120);
+    ctx.fillStyle = '#ffe9a8'; ctx.fillRect(lx-5, GROUND-132, 16, 10);
+  }
+  // ground
+  ctx.fillStyle = '#4c4457'; ctx.fillRect(0, GROUND, W, H-GROUND);
+  ctx.fillStyle = '#5d5468'; ctx.fillRect(0, GROUND, W, 8);
+  ctx.fillStyle = '#e8e3d5';
+  for(let i=0;i<10;i++){ const dx = i*140 - (camX % 140); ctx.fillRect(dx, GROUND+44, 64, 7); }
+  // holes (pits)
+  for(const h of holes){
+    const sx = h.x - camX; if(sx < -220 || sx > W+220) continue;
+    ctx.fillStyle = '#100d1c'; ctx.fillRect(sx, GROUND, h.w, H-GROUND);
+    ctx.fillStyle = '#2c2536'; ctx.fillRect(sx, GROUND, 5, H-GROUND); ctx.fillRect(sx+h.w-5, GROUND, 5, H-GROUND);
+  }
+  // distance signs every 100m
+  ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center';
+  for(let m=100; m<GOAL_M; m+=100){
+    const sx = m*PX_PER_M - camX;
+    if(sx < -60 || sx > W+60) continue;
+    ctx.fillStyle = '#191426'; ctx.fillRect(sx-3, GROUND-64, 6, 64);
+    ctx.fillStyle = '#f5f0e1'; ctx.fillRect(sx-26, GROUND-92, 52, 28);
+    ctx.fillStyle = '#222'; ctx.fillText(m+'m', sx, GROUND-72);
+  }
+  // goal gate
+  const gx = GOAL_X - camX;
+  if(gx > -200 && gx < W+200){
+    ctx.fillStyle = '#191426'; ctx.fillRect(gx-8, GROUND-190, 12, 190); ctx.fillRect(gx+108, GROUND-190, 12, 190);
+    for(let r=0;r<3;r++) for(let c=0;c<8;c++){ ctx.fillStyle = (r+c)%2 ? '#f5f0e1' : '#191426'; ctx.fillRect(gx+4+c*14, GROUND-190+r*16, 14, 16); }
+    ctx.fillStyle = '#ffb020'; ctx.fillRect(gx-14, GROUND-146, 140, 34);
+    ctx.fillStyle = '#191426'; ctx.font = 'bold 24px sans-serif'; ctx.fillText('GOAL', gx+56, GROUND-121);
+  }
+  // home gate (the way back ends here)
+  const hx2 = -70 - camX;
+  if(hx2 > -220 && hx2 < W+120){
+    ctx.fillStyle = '#191426'; ctx.fillRect(hx2, GROUND-170, 12, 170); ctx.fillRect(hx2+108, GROUND-170, 12, 170);
+    ctx.fillStyle = '#57d95e'; ctx.fillRect(hx2-6, GROUND-198, 132, 30);
+    ctx.fillStyle = '#191426'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('HOME', hx2+60, GROUND-176);
+  }
+  // obstacles
+  for(const ob of obstacles){
+    const sx = ob.x - camX; if(sx < -120 || sx > W+120) continue;
+    const s = obSize(ob.kind);
+    if(ob.kind === 'puddle'){
+      ctx.fillStyle = '#3f6fb5'; ctx.fillRect(sx, GROUND-6, s.w, 8);
+      ctx.fillStyle = '#7db2e8'; ctx.fillRect(sx+8, GROUND-6, s.w-26, 3);
+    } else if(ob.kind === 'cone'){
+      ctx.fillStyle = '#e8641e'; ctx.fillRect(sx+10, GROUND-36, 12, 36); ctx.fillRect(sx+4, GROUND-22, 24, 8);
+      ctx.fillStyle = '#f5f0e1'; ctx.fillRect(sx+7, GROUND-26, 18, 6);
+      ctx.fillStyle = '#b34a12'; ctx.fillRect(sx, GROUND-6, 32, 6);
+    } else {
+      ctx.fillStyle = '#8a5a2b'; ctx.fillRect(sx, GROUND-s.h, s.w, s.h);
+      ctx.fillStyle = '#a06a33'; ctx.fillRect(sx+4, GROUND-s.h+4, s.w-8, s.h-8);
+      ctx.strokeStyle = '#6e451f'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(sx+4, GROUND-s.h+4); ctx.lineTo(sx+s.w-4, GROUND-4); ctx.moveTo(sx+s.w-4, GROUND-s.h+4); ctx.lineTo(sx+4, GROUND-4); ctx.stroke();
+    }
+  }
+  // moving obstacles
+  for(const m of movers){
+    const sx = m.x - camX; if(sx < -160 || sx > W+160) continue;
+    const s = moverSize(m.type);
+    let img, bob = 0;
+    if(m.type === 'grandma'){ img = SPR.gma; bob = (Math.floor(performance.now()/300) % 2) ? 0 : 2; }
+    else if(m.type === 'dog'){ img = (m.y < -4) ? SPR.dogA : SPR.dogG; }
+    else { img = (Math.floor(performance.now()/160) % 2) ? SPR.crow1 : SPR.crow2; }
+    const dy = GROUND + m.y - s.h - (m.type === 'crow' ? 4 : 0) + bob;
+    if(m.home){ ctx.save(); ctx.translate(sx - 6 + img.width/2, dy); ctx.scale(-1, 1); ctx.drawImage(img, -img.width/2, 0); ctx.restore(); }
+    else ctx.drawImage(img, sx - 6, dy);
+  }
+  // particles
+  for(const p of particles){ ctx.fillStyle = p.c; const s = p.s || 5; ctx.fillRect(p.x - camX, p.y, s, s); }
+  // player
+  const drawX = px - camX - SPR_W/2, drawY = GROUND + py - SPR_H;
+  ctx.save();
+  if(shake > 0) ctx.translate((Math.random()*shake - shake/2), (Math.random()*shake - shake/2));
+  let spr = SPR.stand;
+  if(!grounded) spr = SPR.jump;
+  else if(Math.abs(vx) > 20) spr = (Math.floor(animT) % 2 === 0) ? SPR.runA : SPR.runB;
+  ctx.save();
+  if(vx < -20){ ctx.translate(drawX + SPR_W/2, 0); ctx.scale(-1,1); ctx.translate(-(drawX + SPR_W/2), 0); }
+  const bob = (grounded && Math.abs(vx) > 20) ? Math.sin(animT*Math.PI)*3 : 0;
+  if(!playerGone && !(invulnT > 0 && Math.floor(invulnT*14) % 2 === 0))
+    ctx.drawImage(spr, drawX, drawY + bob);
+  ctx.restore();
+  // speed lines
+  if(Math.abs(vx) > 1050){
+    ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 3;
+    for(let i=0;i<5;i++){
+      const ly = GROUND - 20 - Math.random()*110, len = 40 + Math.random()*70;
+      const lx = drawX + (vx > 0 ? -30 - Math.random()*60 : SPR_W + 30 + Math.random()*60);
+      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + (vx > 0 ? -len : len), ly); ctx.stroke();
+    }
+  }
+  ctx.restore();
+  // pops
+  ctx.textAlign = 'center';
+  for(const p of pops){
+    const yy = p.y - (0.9-p.life)*40;
+    if(p.size){
+      ctx.save(); ctx.translate(p.x - camX, yy); ctx.rotate(p.rot);
+      ctx.font = 'bold ' + p.size + 'px sans-serif';
+      ctx.lineWidth = 7; ctx.strokeStyle = '#191426'; ctx.strokeText(p.t, 0, 0);
+      ctx.fillStyle = p.c; ctx.fillText(p.t, 0, 0);
+      ctx.restore();
+    } else {
+      ctx.font = 'bold 26px sans-serif'; ctx.fillStyle = p.c; ctx.fillText(p.t, p.x - camX, yy);
+    }
+  }
+
+  /* HUD */
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(10,8,20,.55)'; ctx.fillRect(0,0,W,54);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 22px sans-serif';
+  const kmh = Math.abs(spdKmh);
+  const remain = phase === 'home' ? Math.max(0, Math.ceil(px/PX_PER_M)) : phase === 'metsu' ? Math.max(0, 300 - Math.floor(px/PX_PER_M)) : Math.max(0, GOAL_M - Math.floor(px/PX_PER_M));
+  if(mode === 'run' || mode === 'clear' || mode === 'over'){
+    ctx.fillText('TIME ' + runTime.toFixed(1), 18, 36);
+    ctx.fillText('SPEED ' + kmh + ' km/h', 250, 36);
+    ctx.fillText('あと ' + remain + ' m' + (phase === 'home' ? ' (帰り)' : phase === 'metsu' ? ' (滅の先)' : '') + (stage === 'test' ? ' (TEST)' : ''), 520, 36);
+    ctx.fillStyle = '#ffb020'; ctx.fillRect(730, 18, 200, 18);
+    ctx.fillStyle = '#57d95e'; ctx.fillRect(730, 18, 200 * (phase === 'home' ? 1 - Math.min(1, px/GOAL_X) : phase === 'metsu' ? Math.min(1, px/METSU_X) : Math.min(1, px/GOAL_X)), 18);
+  } else {
+    ctx.fillText('速すぎて滅！', 18, 36);
+  }
+
+  if(mode === 'title'){
+    ctx.fillStyle = 'rgba(10,8,20,.72)'; ctx.fillRect(0,0,W,H);
+    ctx.drawImage(SPR.runA, W/2 - SPR_W, 148, SPR_W*2, SPR_H*2);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#ffb020';
+    ctx.font = 'bold 34px sans-serif'; ctx.fillText('TOO FAST TO DIE!', W/2, 58);
+    ctx.fillStyle = '#ffd76a';
+    ctx.font = 'bold 64px sans-serif'; ctx.fillText('速すぎて滅！', W/2, 128);
+    ctx.fillStyle = '#ffb020'; ctx.fillRect(BTN_A.x, BTN_A.y, BTN_A.w, BTN_A.h);
+    ctx.fillStyle = '#191426'; ctx.font = 'bold 26px sans-serif';
+    ctx.fillText('NORMAL MODE', W/2, BTN_A.y + 33);
+    if(metsuUnlocked){
+      ctx.fillStyle = 'rgba(120,10,30,.75)'; ctx.fillRect(BTN_U.x, BTN_U.y, BTN_U.w, BTN_U.h);
+      ctx.strokeStyle = '#ffdf5e'; ctx.lineWidth = 2; ctx.strokeRect(BTN_U.x, BTN_U.y, BTN_U.w, BTN_U.h);
+      ctx.fillStyle = '#ffdf5e'; ctx.font = 'bold 26px sans-serif';
+      ctx.fillText('METSU MODE', W/2, BTN_U.y + 33);
+    }
+  }
+  if(mode === 'clear'){
+    ctx.fillStyle = 'rgba(10,8,20,.72)'; ctx.fillRect(0,0,W,H);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#ffd76a';
+    if(phase === 'metsu'){
+      ctx.font = 'bold 58px sans-serif'; ctx.fillText('生還!!', W/2, 190);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 27px sans-serif';
+      ctx.fillText('滅の先 300m 走破', W/2, 262);
+      ctx.fillText('タイム ' + clearTime.toFixed(1) + ' 秒', W/2, 310);
+      ctx.fillStyle = '#ffb020'; ctx.font = 'bold 26px sans-serif';
+      ctx.fillText('それでもケンジは帰ってくる', W/2, 372);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 22px sans-serif';
+      ctx.fillText('― タップでタイトルへ ―', W/2, 440);
+    }
+    else if(phase === 'out'){
+      ctx.font = 'bold 58px sans-serif'; ctx.fillText('GOAL!!', W/2, 190);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 30px sans-serif';
+      ctx.fillText('往路タイム ' + outTime.toFixed(1) + ' 秒', W/2, 262);
+      ctx.fillStyle = '#ffb020'; ctx.font = 'bold 25px sans-serif';
+      ctx.fillText('帰りは ⇧ を空でも叩ける。何度でも。', W/2, 322);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 22px sans-serif';
+      ctx.fillText('― タップで帰り道へ ―', W/2, 410);
+    } else {
+      const total = outTime + clearTime;
+      ctx.font = 'bold 58px sans-serif'; ctx.fillText('帰宅!!', W/2, 180);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 27px sans-serif';
+      ctx.fillText('往路 ' + outTime.toFixed(1) + ' 秒', W/2, 244);
+      ctx.fillText('復路 ' + clearTime.toFixed(1) + ' 秒', W/2, 288);
+      ctx.fillText('合計 ' + total.toFixed(1) + ' 秒　最高速度 ' + maxSpeed + ' km/h', W/2, 332);
+      ctx.fillStyle = '#ffb020'; ctx.font = 'bold 26px sans-serif';
+      ctx.fillText(total < 80 ? '往復爆速！ その脚、夜の街の噂になるわ' : total < 130 ? 'いい脚してるじゃない' : 'おかえり。よく帰ってきたわね', W/2, 392);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 22px sans-serif';
+      ctx.fillText('― タップでタイトルへ ―', W/2, 452);
+    }
+  }
+  if(mode === 'over'){
+    ctx.fillStyle = 'rgba(10,8,20,.66)'; ctx.fillRect(0,0,W,H);
+    ctx.textAlign = 'center';
+    const oy = metsu ? 118 : 0;
+    if(metsu){
+      ctx.save(); ctx.translate(W/2, 158); ctx.rotate(-0.10);
+      ctx.font = 'bold 150px "Hiragino Mincho ProN", serif'; ctx.textAlign = 'center';
+      ctx.lineWidth = 10; ctx.strokeStyle = '#191426'; ctx.strokeText('滅！', 0, 52);
+      ctx.fillStyle = '#ffdf5e'; ctx.fillText('滅！', 0, 52);
+      ctx.restore();
+    }
+    if(metsu){ ctx.fillStyle = '#ffb020'; ctx.font = 'bold 20px sans-serif'; ctx.fillText('タイトルに METSU MODE が開いた', W/2, 262); }
+    ctx.fillStyle = '#ffdf5e';
+    ctx.font = 'bold 54px sans-serif'; ctx.fillText(overReason, W/2, 196 + oy);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 34px sans-serif';
+    ctx.fillText('GAME OVER', W/2, 252 + oy);
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText(Math.floor(px/PX_PER_M) + ' m 地点　タイム ' + runTime.toFixed(1) + ' 秒', W/2, 312 + oy);
+    ctx.fillStyle = '#ffb020'; ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('― タップでタイトルへ ―', W/2, 380 + oy);
+    if(metsu){
+      ctx.fillStyle = '#ff7eb6'; ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('ケンジの散り際は バ・ク・レ・ツ。', W/2, 464);
+    }
+    ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.font = '14px sans-serif';
+    ctx.fillText('M!LK『好きすぎて滅！』へのオマージュ', W/2, 526);
+  }
+}
+requestAnimationFrame(update);
+</script>
+</body>
+</html>
